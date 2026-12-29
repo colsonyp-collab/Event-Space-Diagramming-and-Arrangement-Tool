@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Event space planner</title>
+<meta name="claude:search" content="A 3D event layout planner. Type in a room's size, add tables, chairs, a stage and decor, then drag them into place. It counts seats and flags blocked doors, overlaps and narrow aisles. Has 3D, floor plan and guest-eye views, in wine red and marigold. Also known as a room planner, floor plan or seating layout tool.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1d0b14);--ink:light-dark(#2b0a19,#fbeaf0);--field:light-dark(#fff,#2c111e);--zone:light-dark(#f8e9ee,#321422);--line:light-dark(#a98592,#8a5a6d);--wine:#6a1236;--gold:#ffb21a;--bad:light-dark(#b3160b,#ff9c8f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Figtree,system-ui,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--field);font-weight:600;cursor:pointer}
+button:hover{border-color:var(--ink)}
+button[aria-pressed=true],button.go{background:var(--gold);color:#2b0a19;border-color:var(--gold)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+input:not([type=range]),select,textarea{width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--field)}
+input[type=range]{width:100%;min-height:44px;accent-color:var(--gold)}
+label{display:block;font-size:14px;font-weight:600}
+h1,h2,p{margin:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;height:100%;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) 340px;grid-template-areas:"top top" "view side" "add side"}
+header{grid-area:top;background:var(--wine);color:#fff;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 16px}
+header h1{font-size:20px;font-weight:800}
+#name{flex:1 1 150px;max-width:320px;background:#ffffff1c;border-color:#ffffff70;color:#fff}
+.tools{display:flex;gap:8px;margin-left:auto}
+.tools button{background:transparent;color:#fff;border-color:#ffffff70}
+.view{grid-area:view;position:relative;background:#ecd7dd;overflow:hidden;min-height:0}
+.view canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.views{position:absolute;top:12px;left:12px;display:flex;gap:6px}
+#msg{position:absolute;inset:0;display:grid;place-items:center;padding:24px;color:#2b0a19;text-align:center}
+.hint{position:absolute;left:12px;bottom:10px;font-size:13px;color:#2b0a19;background:#ffffffd9;padding:3px 9px;border-radius:6px;pointer-events:none}
+#sel{position:absolute;right:12px;top:12px;width:230px;background:var(--bg);border-radius:12px;padding:12px;box-shadow:0 6px 24px #2b0a1940}
+#sel[hidden]{display:none}
+#sel b{display:block;margin-bottom:8px}
+#sel .row{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#sw{display:flex;gap:6px;margin-top:8px}
+#sw button{flex:1;min-height:32px;padding:0;border:2px solid var(--line)}
+#sw button[aria-pressed=true]{outline:3px solid var(--gold)}
+</style>
+<div class="app">
+<header>
+  <h1>Event space planner</h1>
+  <input id="name" aria-label="Layout name" maxlength="60">
+  <div class="tools"><button id="undo">Undo</button><button id="redo">Redo</button></div>
+</header>
+<main class="view" id="view">
+  <div id="msg">Setting up the room…</div>
+  <div class="views" role="group" aria-label="View">
+    <button data-view="orbit" aria-pressed="true">3D</button><button data-view="plan" aria-pressed="false">Plan</button><button data-view="guest" aria-pressed="false">Guest view</button>
+  </div>
+  <div id="sel" hidden>
+    <b id="selName"></b>
+    <div class="row"><button id="rotL">Turn left</button><button id="rotR">Turn right</button><button id="dup">Duplicate</button><button id="del">Delete</button></div>
+    <div id="sw" role="group" aria-label="Colour"></div>
+  </div>
+  <div class="hint" id="hint"></div>
+</main>
+<style>
+.add{grid-area:add;display:flex;gap:8px;overflow-x:auto;padding:10px 12px;background:var(--zone)}
+.add button{flex:0 0 104px;height:92px;padding:6px 4px;font-size:13px;line-height:1.15;display:grid;grid-template-rows:44px 1fr;place-items:center}
+.add svg{width:44px;height:44px}
+aside{grid-area:side;overflow-y:auto;border-left:1px solid var(--line)}
+aside section{padding:16px;border-bottom:1px solid var(--line)}
+aside h2{font-size:17px;font-weight:800;margin-bottom:10px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seats{background:var(--gold);color:#2b0a19}
+.seats strong{font-size:44px;line-height:1;font-weight:800}
+.seats input{background:#fff;color:#2b0a19}
+.seats .g2{align-items:end;margin-top:8px}
+#issues{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#issues button{width:100%;text-align:left;color:var(--bad);padding:8px 12px}
+#pack{width:100%;border-collapse:collapse}
+#pack td{padding:4px 0}#pack td:last-child{text-align:right;font-weight:800}
+.note{font-size:14px;margin-top:8px}
+textarea{min-height:84px;font-size:16px;resize:vertical;margin:8px 0}
+@media(max-width:860px){
+.app{height:auto;grid-template:auto 56vh auto auto/minmax(0,1fr);grid-template-areas:"top" "view" "add" "side"}
+aside{border-left:0;overflow:visible}
+#sel{width:auto;left:12px;right:12px;top:auto;bottom:10px;padding:8px 10px}
+#sel .row{grid-template-columns:repeat(4,1fr)}#sel button{padding:0 4px;font-size:13px}
+#sel b{margin-bottom:4px}
+#sel:not([hidden])~.hint{display:none}
+}
+@media(min-width:600px) and (max-width:860px){aside{display:grid;grid-template-columns:1fr 1fr}}
+</style>
+<nav class="add" id="add" aria-label="Add to the room"></nav>
+<aside>
+  <section class="seats">
+    <strong id="seats">0</strong> seats
+    <div class="g2"><label for="guests">Guests expected<input id="guests" type="number" min="0" max="2000" inputmode="numeric"></label><p id="seatMsg"></p></div>
+  </section>
+  <section>
+    <h2>Needs attention</h2>
+    <ul id="issues"></ul>
+    <p class="note">Checks for overlaps, blocked doors and gaps under 90 cm (3 ft) between tables. This is a planning aid: confirm fire and access rules with your venue.</p>
+  </section>
+  <section>
+    <h2>Room size</h2>
+    <div class="g3"><label for="rw">Width<input id="rw" type="number" step="0.1" inputmode="decimal"></label><label for="rd">Length<input id="rd" type="number" step="0.1" inputmode="decimal"></label><label for="rh">Height<input id="rh" type="number" step="0.1" inputmode="decimal"></label></div>
+    <div class="g2" style="margin-top:8px"><label for="unit">Units<select id="unit"><option value="m">Metres</option><option value="ft">Feet</option></select></label><label for="door">Door on<select id="door"><option value="front">Front wall</option><option value="back">Back wall</option><option value="left">Left wall</option><option value="right">Right wall</option></select></label></div>
+    <label for="doorAt" style="margin-top:8px">Door position<input id="doorAt" type="range" min="0" max="100"></label>
+  </section>
+  <section>
+    <h2>Start from a setup</h2>
+    <div class="g2" id="presets"></div>
+    <p class="note">Replaces the current layout, sized to your room and guests. Undo brings it back.</p>
+  </section>
+  <section>
+    <h2>Setup list</h2>
+    <table id="pack"></table>
+    <button id="copyPack" style="margin-top:10px">Copy list</button>
+  </section>
+  <section>
+    <h2>Saved layouts</h2>
+    <div class="g2"><button id="save" class="go">Save this one</button><button id="clear">Empty room</button></div>
+    <label for="saved" style="margin-top:8px">Open<select id="saved"></select></label>
+    <button id="forget" style="margin-top:8px">Delete selected save</button>
+    <p class="note">Saved in this browser only. To move a layout to another device, copy its code and paste it there.</p>
+    <textarea id="code" aria-label="Layout code" placeholder="Paste a layout code here"></textarea>
+    <div class="g2"><button id="copyCode">Copy code</button><button id="loadCode">Load code</button></div>
+    <p class="note" id="status" role="status"></p>
+  </section>
+</aside>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id), PI=Math.PI, AISLE=.9;
+/* ---------- What can go in a room (metres; w,d = floor area incl. chairs) ---------- */
+const T={
+ round:{n:'Round table, 8 seats',w:2.7,d:2.7,round:1,seats:8,aisle:1,cloth:1,pack:{'Round table (150 cm)':1,Chair:8}},
+ long:{n:'Long table, 6 seats',w:1.8,d:2,seats:6,aisle:1,cloth:1,pack:{'Long table (180 cm)':1,Chair:6}},
+ desk:{n:'Class table, 2 seats',w:1.8,d:1.2,seats:2,cloth:1,pack:{'Class table (180 x 45 cm)':1,Chair:2}},
+ row:{n:'Row of 5 chairs',w:2.75,d:.55,seats:5,cloth:1,pack:{Chair:5}},
+ chair:{n:'Chair',w:.5,d:.55,seats:1,cloth:1,pack:{Chair:1}},
+ kids:{n:'Kids table, 4 seats',w:1.9,d:1.9,round:1,seats:4,aisle:1,cloth:1,pack:{'Kids table':1,'Kids chair':4}},
+ mat:{n:'Play mat',w:3,d:2,flat:1,cloth:1,pack:{'Play mat':1}},
+ high:{n:'Standing table',w:.7,d:.7,round:1,cloth:1,pack:{'Standing table':1}},
+ buffet:{n:'Buffet table',w:2.4,d:.75,aisle:1,cloth:1,pack:{'Buffet table':1}},
+ desk0:{n:'Welcome desk',w:1.5,d:1.3,cloth:1,pack:{'Welcome desk':1,'Staff chair':1}},
+ stage:{n:'Stage',w:3.6,d:2.4,pack:{'Stage (3.6 x 2.4 m)':1}},
+ screen:{n:'Screen',w:2.4,d:.5,pack:{Screen:1}},
+ speaker:{n:'Speaker',w:.45,d:.45,pack:{Speaker:1}},
+ arch:{n:'Balloon arch',w:2.6,d:.5,cloth:1,pack:{'Balloon arch':1}},
+ plant:{n:'Plant',w:.6,d:.6,round:1,pack:{Plant:1}}
+};
+const COL=['#ffffff','#ffb21a','#a3204f','#1f6f78','#33293a'], CN=['White','Marigold','Wine','Teal','Charcoal'];
+const VIEWHINT={orbit:'Drag items to move them. Drag the floor to turn the room.',plan:'Drag items to move them. Drag the floor to pan.',guest:'Standing at the door. Drag to look around.'};
+
+/* ---------- State ---------- */
+let S,sel=null,undo=[],redo=[],last='',view='orbit',nid=1;
+const mk=(t,x,z,r=0,c=0)=>({id:nid++,t,x:+x.toFixed(3),z:+z.toFixed(3),r,c});
+const num=(v,a,b,f)=>Number.isFinite(+v)&&v!==''&&v!==null?Math.min(b,Math.max(a,+v)):f;
+function clean(o){
+  if(!o||typeof o!=='object'||!o.room||!Array.isArray(o.items))throw 0;
+  const r=o.room;nid=1;
+  return{v:1,name:String(o.name||'Untitled layout').slice(0,60),unit:o.unit==='ft'?'ft':'m',guests:Math.round(num(o.guests,0,2000,40)),
+   room:{w:num(r.w,3,60,12),d:num(r.d,3,60,9),h:num(r.h,2,12,3),door:['front','back','left','right'].includes(r.door)?r.door:'front',at:num(r.at,0,100,50)},
+   items:o.items.filter(i=>i&&Object.prototype.hasOwnProperty.call(T,i.t)).slice(0,400).map(i=>mk(i.t,num(i.x,-30,30,0),num(i.z,-30,30,0),num(i.r,-99,99,0),Math.round(num(i.c,0,COL.length-1,0))))};
+}
+const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return v===undefined?null:false}};
+
+/* ---------- Geometry checks ---------- */
+function poly(i,g=0){
+  const t=T[i.t],p=[],c=Math.cos(i.r),s=Math.sin(i.r);
+  if(t.round)for(let k=0;k<20;k++)p.push([Math.cos(k*PI/10)*(t.w/2+g),Math.sin(k*PI/10)*(t.w/2+g)]);
+  else for(const[a,b]of[[-1,-1],[1,-1],[1,1],[-1,1]])p.push([a*(t.w/2+g),b*(t.d/2+g)]);
+  return p.map(([x,z])=>[i.x+x*c+z*s,i.z-x*s+z*c]);
+}
+function hit(A,B){
+  for(const P of[A,B])for(let k=0;k<P.length;k++){
+    const[a,b]=[P[k],P[(k+1)%P.length]],nx=b[1]-a[1],nz=a[0]-b[0],l=Math.hypot(nx,nz),e=.005*l;
+    let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9;
+    for(const p of A){const v=p[0]*nx+p[1]*nz;a0=Math.min(a0,v);a1=Math.max(a1,v)}
+    for(const p of B){const v=p[0]*nx+p[1]*nz;b0=Math.min(b0,v);b1=Math.max(b1,v)}
+    if(a1<=b0+e||b1<=a0+e)return false;
+  }return true;
+}
+function gap(A,B){
+  let m=1e9;
+  for(const[P,Q]of[[A,B],[B,A]])for(const p of P)for(let k=0;k<Q.length;k++){
+    const a=Q[k],b=Q[(k+1)%Q.length],dx=b[0]-a[0],dz=b[1]-a[1],u=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dz)/(dx*dx+dz*dz)));
+    m=Math.min(m,Math.hypot(p[0]-a[0]-u*dx,p[1]-a[1]-u*dz));
+  }return m;
+}
+const inside=(p,P)=>{let s=0;for(let k=0;k<P.length;k++){const a=P[k],b=P[(k+1)%P.length],c=(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);if(Math.abs(c)<1e-9)continue;if(s&&Math.sign(c)!==s)return false;s=Math.sign(c)}return true};
+const DW=1.2;
+function door(R=S.room){
+  const side=R.door==='left'||R.door==='right',L=side?R.d:R.w,o=(R.at/100-.5)*(L-DW-.2);
+  return R.door==='front'?{x:o,z:R.d/2,nx:0,nz:-1}:R.door==='back'?{x:o,z:-R.d/2,nx:0,nz:1}:R.door==='left'?{x:-R.w/2,z:o,nx:1,nz:0}:{x:R.w/2,z:o,nx:-1,nz:0};
+}
+function doorPoly(R){const d=door(R),h=DW/2;return d.nx?[[d.x,d.z-h],[d.x+d.nx*DW,d.z-h],[d.x+d.nx*DW,d.z+h],[d.x,d.z+h]]:[[d.x-h,d.z],[d.x+h,d.z],[d.x+h,d.z+d.nz*DW],[d.x-h,d.z+d.nz*DW]]}
+const onStage=(i,all)=>i.t!=='stage'&&!T[i.t].flat&&all.some(s=>s.t==='stage'&&inside([i.x,i.z],poly(s)));
+function clash(a,b,all){
+  const A=T[a.t],B=T[b.t];if(A.flat||B.flat)return null;
+  if((a.t==='stage'&&onStage(b,all))||(b.t==='stage'&&onStage(a,all)))return null;
+  if(Math.hypot(a.x-b.x,a.z-b.z)>(Math.hypot(A.w,A.d)+Math.hypot(B.w,B.d))/2+AISLE)return null;
+  const P=poly(a),Q=poly(b);if(hit(P,Q))return'overlap';
+  if(A.aisle&&B.aisle){const g=gap(P,Q);if(g<AISLE-.02)return g}
+  return null;
+}
+function clamp(i){
+  const P=poly({...i,x:0,z:0}),mx=Math.max(...P.map(p=>p[0])),mz=Math.max(...P.map(p=>p[1])),R=S.room;
+  i.x=+(mx*2>=R.w?0:Math.max(-R.w/2+mx,Math.min(R.w/2-mx,i.x))).toFixed(3);
+  i.z=+(mz*2>=R.d?0:Math.max(-R.d/2+mz,Math.min(R.d/2-mz,i.z))).toFixed(3);
+}
+const out=i=>poly(i).some(p=>Math.abs(p[0])>S.room.w/2+.02||Math.abs(p[1])>S.room.d/2+.02);
+const free=(i,all)=>!out(i)&&!hit(poly(i),doorPoly())&&all.every(b=>clash(i,b,[...all,i])===null);
+function problems(){
+  const r=[],I=S.items,D=doorPoly();
+  I.forEach((a,k)=>{
+    if(out(a))r.push([a.id,T[a.t].n+' does not fit in the room']);
+    if(!T[a.t].flat&&hit(poly(a),D))r.push([a.id,T[a.t].n+' blocks the door']);
+    for(let j=k+1;j<I.length;j++){const c=clash(a,I[j],I);if(c==='overlap')r.push([a.id,T[a.t].n+' overlaps '+T[I[j].t].n.toLowerCase(),I[j].id]);else if(c!==null)r.push([a.id,'Only '+fmt(c)+' between '+T[a.t].n.toLowerCase()+' and '+T[I[j].t].n.toLowerCase(),I[j].id])}
+  });return r;
+}
+const fmt=m=>S.unit==='ft'?(m*3.28084).toFixed(1)+' ft':m.toFixed(2)+' m';
+
+/* ---------- Ready-made setups ---------- */
+function fill(all,t,x0,x1,z0,z1,px,pz,n,c,r=0){
+  const w=T[t].w,d=T[t].d,cols=Math.max(0,Math.floor((x1-x0-w)/px+1.001)),off=(x1-x0-(cols-1)*px)/2;let s=0;
+  for(let z=z0+d/2;z<=z1-d/2+.001&&s<n;z+=pz)for(let k=0;k<cols&&s<n;k++){const i=mk(t,x0+off+k*px,z,r,typeof c==='function'?c(all.length):c);if(free(i,all)){all.push(i);s+=T[t].seats||1}}
+  return s;
+}
+function put(all,t,x,z,r=0,c=0){const i=mk(t,x,z,r,c);clamp(i);if(free(i,all))all.push(i)}
+const PRE={
+ Banquet(){const{w,d}=S.room,a=[];put(a,'stage',0,-d/2+1.25);put(a,'speaker',-2.4,-d/2+.5);put(a,'speaker',2.4,-d/2+.5);put(a,'buffet',-w/2+.5,0,PI/2,2);put(a,'desk0',w/2-1,d/2-.8,PI,1);fill(a,'round',-w/2+1.7,w/2-.3,-d/2+3.4,d/2-.6,3.6,3.6,S.guests,0);return a},
+ Workshop(){const{w,d}=S.room,a=[];put(a,'screen',0,-d/2+.3);put(a,'plant',-w/2+.5,-d/2+.5);put(a,'desk0',w/2-1,d/2-.8,PI,1);fill(a,'long',-w/2+.6,w/2-.6,-d/2+1.8,d/2-1.3,2.75,2.95,S.guests,3);return a},
+ Talk(){const{w,d}=S.room,a=[];put(a,'stage',0,-d/2+1.25);put(a,'screen',0,-d/2+.3);put(a,'speaker',-2.4,-d/2+.5);put(a,'speaker',2.4,-d/2+.5);const half=Math.ceil(S.guests/2);
+   const cols=Math.max(1,Math.floor((w/2-1.1)/2.85));let s=0;for(let z=-d/2+3.8;z<d/2-1.4&&s<S.guests;z+=1)for(let k=0;k<cols;k++)for(const q of[-1,1]){if(s>=S.guests)break;const i=mk('row',q*(.7+1.375+k*2.85),z,0,2);if(free(i,a)){a.push(i);s+=5}}return a},
+ 'Kids event'(){const{w,d}=S.room,a=[];put(a,'mat',0,-d/2+1.8,0,1);put(a,'arch',0,-d/2+.35,0,1);put(a,'desk0',w/2-1,d/2-.8,PI,1);put(a,'plant',-w/2+.5,-d/2+.5);fill(a,'kids',-w/2+.5,w/2-.5,-d/2+3.3,d/2-1,2.85,2.85,S.guests,i=>1+i%3);return a}
+};
+
+/* ---------- 3D scene ---------- */
+let gl,scene,persp,ortho,ctl,ctlP,cam,roomG,itemG,markG,dirty=true,groups=new Map();
+const geo={},mats={};
+const M=(c,o={})=>mats[c+JSON.stringify(o)]||(mats[c+JSON.stringify(o)]=new THREE.MeshStandardMaterial({color:new THREE.Color(c).convertSRGBToLinear(),roughness:.8,...o}));
+function box(g,w,h,d,x,y,z,m){const k='b'+[w,h,d],q=new THREE.Mesh(geo[k]||(geo[k]=new THREE.BoxGeometry(w,h,d)),m);q.position.set(x,y,z);q.castShadow=q.receiveShadow=true;g.add(q);return q}
+function cyl(g,r1,r2,h,x,y,z,m){const k='c'+[r1,r2,h],q=new THREE.Mesh(geo[k]||(geo[k]=new THREE.CylinderGeometry(r1,r2,h,28)),m);q.position.set(x,y,z);q.castShadow=q.receiveShadow=true;g.add(q);return q}
+function ball(g,r,x,y,z,m){const k='s'+r,q=new THREE.Mesh(geo[k]||(geo[k]=new THREE.SphereGeometry(r,16,12)),m);q.position.set(x,y,z);q.castShadow=true;g.add(q);return q}
+function chair(g,x,z,a,c,s=1){const q=new THREE.Group(),m=M(c),f=M('#4b3b40');box(q,.44,.06,.44,0,.45,0,m);box(q,.44,.42,.05,0,.72,.21,m);box(q,.03,.43,.4,-.19,.215,0,f);box(q,.03,.43,.4,.19,.215,0,f);q.scale.setScalar(s);q.position.set(x,0,z);q.rotation.y=a;g.add(q)}
+const dark=()=>M('#33293a'),wood=()=>M('#c98a55');
+const B={
+ round(g,c){cyl(g,.75,.75,.04,0,.74,0,M(c));cyl(g,.75,.8,.5,0,.48,0,M(c));cyl(g,.1,.07,.18,0,.85,0,M('#1f6f78'));ball(g,.15,0,1.02,0,M('#ffb21a'));for(let k=0;k<8;k++){const a=k*PI/4;chair(g,Math.sin(a)*1.08,Math.cos(a)*1.08,a,'#a3204f')}},
+ long(g,c){box(g,1.8,.04,.75,0,.73,0,M(c));for(const x of[-.8,.8])box(g,.05,.71,.6,x,.355,0,dark());for(const x of[-.6,0,.6]){chair(g,x,.72,0,'#a3204f');chair(g,x,-.72,PI,'#a3204f')}},
+ desk(g,c){box(g,1.8,.04,.45,0,.73,-.34,M(c));for(const x of[-.8,.8])box(g,.05,.71,.36,x,.355,-.34,dark());for(const x of[-.45,.45])chair(g,x,.33,0,'#a3204f')},
+ row(g,c){for(let k=-2;k<3;k++)chair(g,k*.55,0,0,c)},chair(g,c){chair(g,0,0,0,c)},
+ kids(g,c){cyl(g,.55,.55,.05,0,.48,0,M(c));cyl(g,.06,.25,.46,0,.23,0,dark());for(let k=0;k<4;k++){const a=k*PI/2+PI/4;chair(g,Math.sin(a)*.74,Math.cos(a)*.74,a,['#ffb21a','#1f6f78','#e8557f','#7fb7be'][k],.68)}},
+ mat(g,c){for(let i=0;i<6;i++)for(let j=0;j<4;j++)box(g,.5,.02,.5,-1.25+i*.5,.012,-.75+j*.5,M((i+j)%2?c:'#7fb7be'))},
+ high(g,c){cyl(g,.35,.35,.04,0,1.08,0,M(c));cyl(g,.04,.04,1.05,0,.53,0,dark());cyl(g,.25,.27,.03,0,.015,0,dark())},
+ buffet(g,c){box(g,2.4,.76,.75,0,.38,0,M(c));for(const x of[-.8,0,.8]){box(g,.55,.08,.4,x,.8,0,M('#b9b4bb',{metalness:.6,roughness:.35}));box(g,.48,.03,.33,x,.845,0,M(x?'#d8762c':'#d9c36a'))}},
+ desk0(g,c){box(g,1.5,.75,.6,0,.375,-.35,M(c));box(g,.3,.2,.03,-.4,.86,-.35,M('#ffffff'));chair(g,0,.35,0,'#33293a')},
+ stage(g){box(g,3.6,.36,2.4,0,.18,0,M('#4a2233'));box(g,3.6,.04,2.4,0,.38,0,wood())},
+ screen(g){box(g,2.4,1.35,.05,0,1.5,0,dark());box(g,2.28,1.24,.02,0,1.5,.03,M('#f4f7f8',{emissive:'#667074'}));for(const x of[-.8,.8]){box(g,.05,.85,.05,x,.42,0,dark());box(g,.06,.04,.48,x,.02,0,dark())}},
+ speaker(g){cyl(g,.03,.03,.9,0,.45,0,dark());cyl(g,.2,.22,.03,0,.015,0,dark());box(g,.34,.58,.32,0,1.15,0,dark());const q=cyl(g,.12,.12,.02,0,1.08,.165,M('#8a7f90'));q.rotation.x=PI/2},
+ arch(g,c){for(let k=0;k<=22;k++){const a=k/22*PI,r=k%3?.17:.22;ball(g,r,Math.cos(a)*1.08,.2+Math.sin(a)*1.95,(k%2?.05:-.05),M([c,'#ffffff','#e8557f'][k%3],{roughness:.35}))}},
+ plant(g){cyl(g,.2,.15,.36,0,.18,0,M('#ffffff'));for(const[x,y,z,r]of[[0,.95,0,.24],[.12,.7,.05,.2],[-.13,.68,-.04,.21],[.02,.62,-.13,.18]])ball(g,r,x,y,z,M('#3f7d4c'))}
+};
+function text(s,size=.42){
+  const c=document.createElement('canvas'),x=c.getContext('2d');c.width=256;c.height=80;x.fillStyle='#2b0a19';x.beginPath();x.rect(8,8,240,64);x.fill();x.fillStyle='#fff';x.font='600 40px Figtree,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(s,128,42);
+  const q=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));q.scale.set(size*3.2,size,1);q.renderOrder=9;return q;
+}
+function wipe(g){for(const c of[...g.children]){g.remove(c);c.traverse(o=>{if(o.material&&o.material.map)o.material.map.dispose();if(o.userData.own){o.geometry.dispose();o.material.dispose()}})}}
+const own=o=>(o.userData.own=1,o);
+function drawRoom(){
+  wipe(roomG);const{w,d,h}=S.room;
+  const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');
+  for(let i=0;i<4;i++){x.fillStyle=['#d9a878','#d3a070','#dfb081','#d6a574'][i];x.fillRect(0,i*64,256,64);x.fillStyle='#a8764a';x.fillRect(0,i*64,256,2);x.fillRect((i*97)%256,i*64,2,64)}
+  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(w/2,d/1);
+  const f=own(new THREE.Mesh(new THREE.PlaneGeometry(w,d),new THREE.MeshStandardMaterial({map:t,roughness:.75})));f.rotation.x=-PI/2;f.receiveShadow=true;roomG.add(f);
+  const wall=(L,px,pz,r)=>{const m=own(new THREE.Mesh(new THREE.PlaneGeometry(L,h),new THREE.MeshStandardMaterial({color:'#fff6f3',roughness:1})));m.position.set(px,h/2,pz);m.rotation.y=r;m.receiveShadow=true;roomG.add(m);
+    const s=own(new THREE.Mesh(new THREE.PlaneGeometry(L,.12),new THREE.MeshStandardMaterial({color:'#6a1236'})));s.position.set(px+Math.sin(r)*.01,.06,pz+Math.cos(r)*.01);s.rotation.y=r;roomG.add(s)};
+  wall(w,0,-d/2,0);wall(w,0,d/2,PI);wall(d,-w/2,0,PI/2);wall(d,w/2,0,-PI/2);
+  const o=door(),a=Math.atan2(o.nx,o.nz),D=own(new THREE.Mesh(new THREE.PlaneGeometry(DW,Math.min(2.1,h-.05)),new THREE.MeshStandardMaterial({color:'#1f6f78',side:THREE.DoubleSide})));
+  D.position.set(o.x+o.nx*.02,Math.min(2.1,h-.05)/2,o.z+o.nz*.02);D.rotation.y=a;roomG.add(D);
+  const z=own(new THREE.Mesh(new THREE.PlaneGeometry(DW,DW),new THREE.MeshBasicMaterial({color:'#1f6f78',transparent:true,opacity:.3})));z.rotation.x=-PI/2;z.position.set(o.x+o.nx*DW/2,.008,o.z+o.nz*DW/2);roomG.add(z);
+  const g=[];for(let i=-w/2;i<=w/2+.01;i++)g.push(i,.005,-d/2,i,.005,d/2);for(let i=-d/2;i<=d/2+.01;i++)g.push(-w/2,.005,i,w/2,.005,i);
+  const G=own(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(g,3)),new THREE.LineBasicMaterial({color:'#2b0a19',transparent:true,opacity:.16})));roomG.add(G);
+  const k=Math.max(w,d)*.045,a1=text(fmt(w),k),a2=text(fmt(d),k);a1.position.set(0,.1,d/2+k*.9);a2.position.set(-w/2-k*1.9,.1,0);a1.userData.dim=a2.userData.dim=1;roomG.add(a1,a2);
+}
+function drawItems(){
+  wipe(itemG);groups.clear();
+  for(const i of S.items){const g=new THREE.Group();B[i.t](g,COL[i.c]);const t=T[i.t];
+    const p=new THREE.Mesh(geo['p'+i.t]||(geo['p'+i.t]=new THREE.BoxGeometry(t.w,.02,t.d)),pick);p.position.y=.02;g.add(p);
+    g.userData.id=i.id;place(g,i);itemG.add(g);groups.set(i.id,g)}
+}
+let pick;
+function place(g,i){g.position.set(i.x,onStage(i,S.items)?.4:0,i.z);g.rotation.y=i.r}
+function outline(i,c){const P=poly(i,.05),v=P.map(p=>new THREE.Vector3(p[0],.05+(onStage(i,S.items)?.4:0),p[1])),l=own(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(v),new THREE.LineBasicMaterial({color:c,depthTest:false})));l.renderOrder=8;return l}
+function marks(bad){
+  wipe(markG);const ids=new Set();bad.forEach(b=>{ids.add(b[0]);if(b[2])ids.add(b[2])});
+  for(const i of S.items)if(ids.has(i.id))markG.add(outline(i,'#e0200f'));
+  const i=S.items.find(q=>q.id===sel);if(!i)return;
+  for(const k of[0,.03,.06])markG.add(outline({...i,x:i.x+k*.5},'#ffb21a'));
+  if(view==='guest')return;
+  const P=poly(i),R=S.room,x0=Math.min(...P.map(p=>p[0])),x1=Math.max(...P.map(p=>p[0])),z0=Math.min(...P.map(p=>p[1])),z1=Math.max(...P.map(p=>p[1]));
+  const line=(ax,az,bx,bz)=>{const L=Math.hypot(ax-bx,az-bz);if(L<.1)return;const l=own(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(ax,.06,az),new THREE.Vector3(bx,.06,bz)]),new THREE.LineBasicMaterial({color:'#2b0a19',depthTest:false})));l.renderOrder=8;const s=text(fmt(L),Math.max(R.w,R.d)*.036);s.position.set((ax+bx)/2,.1,(az+bz)/2);markG.add(l,s)};
+  if(x0+R.w/2<R.w/2-x1)line(-R.w/2,i.z,x0,i.z);else line(x1,i.z,R.w/2,i.z);
+  if(z0+R.d/2<R.d/2-z1)line(i.x,-R.d/2,i.x,z0);else line(i.x,z1,i.x,R.d/2);
+}
+function size(){
+  const e=$('view'),w=e.clientWidth,h=e.clientHeight;if(!w||!h)return;
+  gl.setSize(w,h,false);persp.aspect=w/h;persp.updateProjectionMatrix();
+  const R=S.room,a=w/h,H=Math.max((R.d+2.4)/2,(R.w+3.4)/2/a);Object.assign(ortho,{left:-H*a,right:H*a,top:H,bottom:-H});ortho.updateProjectionMatrix();dirty=true;
+}
+function look(){
+  const R=S.room;cam=view==='plan'?ortho:persp;ctl.enabled=view!=='plan';ctlP.enabled=view==='plan';
+  if(view==='orbit'){persp.fov=42;const m=Math.max(R.w*1.02/Math.min(1.35,persp.aspect||1),R.d*1.15);ctl.enableZoom=ctl.enablePan=true;ctl.maxPolarAngle=1.5;ctl.minDistance=2;ctl.rotateSpeed=1;ctl.target.set(0,.3,0);persp.position.set(m*.42,m*1.12,m*1.12)}
+  if(view==='guest'){persp.fov=68;const o=door(),y=Math.min(1.6,R.h-.3),p=new THREE.Vector3(o.x+o.nx*.35,y,o.z+o.nz*.35),t=new THREE.Vector3(0,y*.72,0).sub(p);if(t.length()<.1)t.set(o.nx,0,o.nz);t.normalize().multiplyScalar(.05);ctl.enableZoom=ctl.enablePan=false;ctl.minDistance=0;ctl.maxPolarAngle=2.4;ctl.rotateSpeed=-.35;persp.position.copy(p);ctl.target.copy(p).add(t)}
+  if(view==='plan'){ortho.position.set(0,40,0);ortho.up.set(0,0,-1);ortho.zoom=1;ctlP.target.set(0,0,0);ortho.lookAt(0,0,0)}
+  persp.updateProjectionMatrix();size();ctl.update();ctlP.update();
+  roomG.children.forEach(c=>{if(c.userData.dim)c.visible=view!=='guest'});
+  document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view));$('hint').textContent=VIEWHINT[view];dirty=true;
+}
+
+/* ---------- Panels ---------- */
+const packing=()=>{const p={};S.items.forEach(i=>Object.entries(T[i.t].pack).forEach(([k,n])=>p[k]=(p[k]||0)+n));return p};
+function panels(bad){
+  const s=S.items.reduce((a,i)=>a+(T[i.t].seats||0),0),u=S.unit==='ft'?3.28084:1,R=S.room;
+  $('seats').textContent=s;$('seatMsg').textContent=s>=S.guests?(s===S.guests?'Exactly enough seats':s-S.guests+' to spare'):S.guests-s+' more needed';
+  const set=(id,v)=>{if(document.activeElement!==$(id))$(id).value=v};
+  set('name',S.name);set('guests',S.guests);set('rw',+(R.w*u).toFixed(1));set('rd',+(R.d*u).toFixed(1));set('rh',+(R.h*u).toFixed(1));$('unit').value=S.unit;$('door').value=R.door;$('doorAt').value=R.at;
+  $('issues').innerHTML=bad.length?bad.slice(0,8).map(b=>`<li><button data-id="${b[0]}">${b[1]}</button></li>`).join('')+(bad.length>8?`<li>And ${bad.length-8} more</li>`:''):'<li>Nothing. Everything fits and the door is clear.</li>';
+  const p=Object.entries(packing());$('pack').innerHTML=p.length?p.map(([k,n])=>`<tr><td>${k}</td><td>${n}</td></tr>`).join(''):'<tr><td>The room is empty. Add something from the tray.</td></tr>';
+  $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
+  const i=S.items.find(q=>q.id===sel);$('sel').hidden=!i;
+  if(i){$('selName').textContent=T[i.t].n;$('sw').hidden=!T[i.t].cloth;$('sw').style.display=T[i.t].cloth?'':'none';$('sw').innerHTML=COL.map((c,k)=>`<button data-c="${k}" style="background:${c}" aria-label="${CN[k]}" aria-pressed="${i.c===k}"></button>`).join('')}
+}
+function refresh(){const bad=problems();if(gl){drawItems();marks(bad);dirty=true}panels(bad)}
+function commit(room){const j=JSON.stringify(S);if(j!==last){undo.push(last);if(undo.length>80)undo.shift();redo=[];last=j;store('eventspace.current',S)}if(room&&gl){drawRoom();look()}refresh()}
+function swap(j){S=JSON.parse(j);nid=Math.max(0,...S.items.map(i=>i.id))+1;last=j;if(!S.items.some(i=>i.id===sel))sel=null;store('eventspace.current',S);if(gl){drawRoom();look()}refresh()}
+const say=t=>$('status').textContent=t;
+function open(o){const j=JSON.stringify(S);S=clean(o);undo.push(j);redo=[];last=JSON.stringify(S);sel=null;store('eventspace.current',S);if(gl){drawRoom();look()}refresh()}
+const cur=()=>S.items.find(i=>i.id===sel);
+function near(t,x=0,z=0,r=0,c=0){
+  for(let q=0;q<Math.max(S.room.w,S.room.d);q+=.4)for(let k=0;k<(q?16:1);k++){const i=mk(t,x+Math.cos(k*PI/8)*q,z+Math.sin(k*PI/8)*q,r,c);if(free(i,S.items)&&(/^(chair|speaker|screen|plant)$/.test(t)||!onStage(i,S.items)))return i}
+  const i=mk(t,x,z,r,c);clamp(i);return i;
+}
+const act={
+ rot(a){const i=cur();if(i){i.r=+((i.r+a)%(2*PI)).toFixed(4);clamp(i);commit()}},
+ dup(){const i=cur();if(i){const n=near(i.t,i.x,i.z,i.r,i.c);S.items.push(n);sel=n.id;commit()}},
+ del(){if(cur()){S.items=S.items.filter(i=>i.id!==sel);sel=null;commit()}},
+ undo(){if(undo.length){redo.push(last);swap(undo.pop())}},redo(){if(redo.length){undo.push(last);swap(redo.pop())}}
+};
+function icon(t){const o=T[t],k=36/Math.max(o.w,o.d),w=o.w*k,d=o.d*k,f='fill="#6a1236"',g='fill="#ffb21a" stroke="#6a1236" stroke-width="1.5"';let s='';
+  if(o.round&&o.seats){for(let i=0;i<o.seats;i++){const a=i*2*PI/o.seats;s+=`<circle cx="${22+Math.cos(a)*15}" cy="${22+Math.sin(a)*15}" r="4" ${f}/>`}s+=`<circle cx="22" cy="22" r="10" ${g}/>`}
+  else if(t==='long')s=[12,22,32].map(x=>`<rect x="${x-3}" y="6" width="7" height="7" ${f}/><rect x="${x-3}" y="31" width="7" height="7" ${f}/>`).join('')+`<rect x="5" y="15" width="34" height="14" ${g}/>`;
+  else if(t==='desk'||t==='desk0')s=(t==='desk'?[13,31]:[22]).map(x=>`<rect x="${x-4}" y="25" width="8" height="8" ${f}/>`).join('')+`<rect x="4" y="11" width="36" height="11" ${g}/>`;
+  else if(t==='row')s=[6,14,22,30,38].map(x=>`<rect x="${x-3}" y="18" width="6" height="8" ${f}/>`).join('');
+  else if(t==='chair')s=`<rect x="13" y="13" width="18" height="16" ${g}/><rect x="13" y="30" width="18" height="4" ${f}/>`;
+  else if(t==='arch')s=[0,1,2,3,4,5,6].map(i=>`<circle cx="${22-Math.cos(i*PI/6)*15}" cy="${34-Math.sin(i*PI/6)*22}" r="5" ${i%2?f:g}/>`).join('');
+  else if(t==='plant')s=`<circle cx="17" cy="17" r="8" fill="#3f7d4c"/><circle cx="27" cy="17" r="8" fill="#3f7d4c"/><path d="M14 25h16l-3 13H17z" ${g}/>`;
+  else if(o.round)s=`<circle cx="22" cy="22" r="11" ${g}/>`;
+  else if(t==='mat')s=[0,1,2,3,4,5].map(i=>`<rect x="${4+(i%3)*12}" y="${10+(i>2)*12}" width="12" height="12" ${i%2?f:g}/>`).join('');
+  else if(t==='screen')s=`<rect x="4" y="8" width="36" height="22" ${f}/><rect x="7" y="11" width="30" height="16" fill="#fff"/><path d="M12 30v8M32 30v8" stroke="#6a1236" stroke-width="3"/>`;
+  else if(t==='speaker')s=`<rect x="14" y="5" width="16" height="25" ${f}/><circle cx="22" cy="21" r="5" fill="#ffb21a"/><path d="M22 30v9" stroke="#6a1236" stroke-width="3"/>`;
+  else s=`<rect x="${22-w/2}" y="${22-d/2}" width="${w}" height="${d}" ${g}/>`;
+  return`<svg viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="6" fill="#fff"/>${s}</svg>`}
+
+/* ---------- Events ---------- */
+$('add').innerHTML=Object.keys(T).map(t=>`<button data-t="${t}">${icon(t)}<span>${T[t].n}</span></button>`).join('');
+$('presets').innerHTML=Object.keys(PRE).map(p=>`<button data-p="${p}">${p}</button>`).join('');
+$('add').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;const i=near(b.dataset.t);S.items.push(i);sel=i.id;commit()};
+$('presets').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;sel=null;S.items=PRE[b.dataset.p]();commit()};
+$('issues').onclick=e=>{const b=e.target.closest('[data-id]');if(b){sel=+b.dataset.id;refresh()}};
+$('sw').onclick=e=>{const b=e.target.closest('[data-c]');if(b&&cur()){cur().c=+b.dataset.c;commit()}};
+document.querySelector('.views').onclick=e=>{const b=e.target.closest('[data-view]');if(b&&gl){view=b.dataset.view;look();refresh()}};
+$('undo').onclick=act.undo;$('redo').onclick=act.redo;$('dup').onclick=act.dup;$('del').onclick=act.del;$('rotL').onclick=()=>act.rot(PI/12);$('rotR').onclick=()=>act.rot(-PI/12);
+$('name').onchange=e=>{S.name=e.target.value.trim()||'Untitled layout';commit()};
+$('guests').onchange=e=>{S.guests=Math.round(num(e.target.value,0,2000,S.guests));e.target.value=S.guests;commit()};
+for(const[id,k,a,b]of[['rw','w',3,60],['rd','d',3,60],['rh','h',2,12]])$(id).onchange=e=>{const u=S.unit==='ft'?3.28084:1;S.room[k]=num(e.target.value===''?'':e.target.value/u,a,b,S.room[k]);e.target.value=+(S.room[k]*u).toFixed(1);S.items.forEach(clamp);commit(1)};
+$('unit').onchange=e=>{S.unit=e.target.value;commit(1)};
+$('door').onchange=e=>{S.room.door=e.target.value;commit(1)};
+$('doorAt').oninput=e=>{S.room.at=+e.target.value;if(gl){drawRoom();dirty=true}};$('doorAt').onchange=()=>commit(1);
+$('clear').onclick=()=>{S.items=[];sel=null;commit()};
+const saves=()=>{const o=store('eventspace.layouts');return o&&typeof o==='object'?o:{}};
+function listSaves(){const e=$('saved'),k=Object.keys(saves());e.replaceChildren(new Option(k.length?'Choose a layout':'No saved layouts yet',''),...k.map(n=>new Option(n,n)))}
+$('save').onclick=()=>{const o=saves();o[S.name]=S;const ok=store('eventspace.layouts',o);listSaves();say(ok?'Saved "'+S.name+'".':'This browser blocked saving. Copy the code instead.')};
+$('saved').onchange=e=>{const o=saves()[e.target.value];if(o)try{open(o);say('Opened "'+S.name+'".')}catch(x){say('That save could not be read.')}};
+$('forget').onclick=()=>{const n=$('saved').value;if(!n)return say('Choose a saved layout first.');const o=saves();delete o[n];store('eventspace.layouts',o);listSaves();say('Deleted "'+n+'".')};
+async function copy(t,m){try{await navigator.clipboard.writeText(t);say(m)}catch(e){$('code').value=t;$('code').select();say('Copying was blocked. The text is in the box above, ready to copy.')}}
+$('copyPack').onclick=()=>copy(S.name+'\n'+Object.entries(packing()).map(([k,n])=>n+' x '+k).join('\n'),'Setup list copied.');
+$('copyCode').onclick=()=>copy(JSON.stringify(S),'Layout code copied.');
+$('loadCode').onclick=()=>{try{open(JSON.parse($('code').value));$('code').value='';say('Layout loaded.')}catch(e){say('That is not a layout code. Paste the whole code and try again.')}};
+addEventListener('keydown',e=>{
+  if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const k=e.key.toLowerCase();
+  if((e.ctrlKey||e.metaKey)&&(k==='z'||k==='y')){e.preventDefault();return k==='y'||e.shiftKey?act.redo():act.undo()}
+  if(e.ctrlKey||e.metaKey||e.altKey||!cur())return;
+  const m={arrowleft:[-.1,0],arrowright:[.1,0],arrowup:[0,-.1],arrowdown:[0,.1]}[k];
+  if(m){e.preventDefault();const i=cur();i.x+=m[0];i.z+=m[1];clamp(i);commit()}
+  else if(k==='r')act.rot(e.shiftKey?-PI/12:PI/12);else if(k==='d')act.dup();else if(k==='delete'||k==='backspace'){e.preventDefault();act.del()}else if(k==='escape'){sel=null;refresh()}
+});
+
+/* ---------- Start ---------- */
+function start3d(){
+  gl=new THREE.WebGLRenderer({antialias:true});gl.setPixelRatio(Math.min(devicePixelRatio||1,1.75));gl.outputEncoding=THREE.sRGBEncoding;gl.shadowMap.enabled=true;gl.shadowMap.type=THREE.PCFSoftShadowMap;
+  $('view').prepend(gl.domElement);const el=gl.domElement;
+  scene=new THREE.Scene();scene.background=new THREE.Color('#ecd7dd');
+  scene.add(new THREE.HemisphereLight('#ffffff','#d9b3a6',.85));const sun=new THREE.DirectionalLight('#fff1dc',.7);sun.position.set(-14,26,12);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-34,right:34,top:34,bottom:-34,near:1,far:90});sun.shadow.bias=-.0006;sun.shadow.normalBias=.03;scene.add(sun);
+  roomG=new THREE.Group();itemG=new THREE.Group();markG=new THREE.Group();scene.add(roomG,itemG,markG);
+  pick=new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false});
+  persp=new THREE.PerspectiveCamera(42,1,.03,300);ortho=new THREE.OrthographicCamera(-1,1,1,-1,.1,100);
+  const ray=new THREE.Raycaster(),pt=new THREE.Vector2(),floor=new THREE.Plane(new THREE.Vector3(0,1,0),0),v=new THREE.Vector3();let drag=null,moved=0,down=null;
+  const aim=e=>{const b=el.getBoundingClientRect();pt.set((e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/b.height*2);ray.setFromCamera(pt,cam)};
+  /* registered before OrbitControls, so grabbing an item stops the camera */
+  el.addEventListener('pointerdown',e=>{if(e.button||!e.isPrimary)return;down=[e.clientX,e.clientY];moved=0;if(view==='guest')return;aim(e);const h=ray.intersectObject(itemG,true)[0];if(!h)return;
+    let g=h.object;while(g.userData.id===undefined)g=g.parent;e.stopImmediatePropagation();sel=g.userData.id;const i=cur();if(ray.ray.intersectPlane(floor,v))drag={i,dx:i.x-v.x,dz:i.z-v.z};try{el.setPointerCapture(e.pointerId)}catch(x){}refresh()});
+  el.addEventListener('pointermove',e=>{if(down)moved=Math.max(moved,Math.hypot(e.clientX-down[0],e.clientY-down[1]));if(!drag||moved<4)return;aim(e);if(!ray.ray.intersectPlane(floor,v))return;const i=drag.i;i.x=Math.round((v.x+drag.dx)*10)/10;i.z=Math.round((v.z+drag.dz)*10)/10;clamp(i);const g=groups.get(i.id);if(g)place(g,i);marks(problems());dirty=true});
+  const up=()=>{if(drag){drag=null;commit()}else if(down&&moved<4&&sel!==null&&view!=='guest'){sel=null;refresh()}down=null};
+  el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
+  ctl=new THREE.OrbitControls(persp,el);ctlP=new THREE.OrbitControls(ortho,el);ctlP.enableRotate=false;ctlP.screenSpacePanning=true;ctlP.mouseButtons.LEFT=THREE.MOUSE.PAN;ctlP.touches.ONE=THREE.TOUCH.PAN;
+  ctl.addEventListener('change',()=>dirty=true);ctlP.addEventListener('change',()=>dirty=true);
+  el.addEventListener('webglcontextlost',e=>e.preventDefault());el.addEventListener('webglcontextrestored',()=>dirty=true);
+  $('msg').remove();drawRoom();size();look();
+  const ro=new ResizeObserver(size);ro.observe($('view'));
+  const loop=()=>{requestAnimationFrame(loop);if(dirty){dirty=false;gl.render(scene,cam)}};loop();
+}
+function start(d){
+  try{S=clean(d&&d.S||store('eventspace.current'))}catch(e){S=clean({name:'Community dinner (sample)',guests:40,room:{w:14,d:12,h:3.2,door:'front',at:50},items:[]});S.items=PRE.Banquet()}
+  last=JSON.stringify(S);listSaves();
+  try{if(!self.THREE||!THREE.OrbitControls)throw 0;start3d()}catch(e){gl=null;if($('msg'))$('msg').textContent='The 3D view could not start. Check your connection and that your browser allows WebGL, then reload. Your layout is safe.'}
+  refresh();
+}
+const hot=window.claude&&window.claude.hot;
+if(hot&&hot.snapshot)hot.snapshot(()=>({S}));
+if(hot&&hot.ready)hot.ready(start);else start(hot&&hot.data||{});
+}
+</script>
+</body>
+</html>
