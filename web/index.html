@@ -114,6 +114,7 @@ aside{border-left:0;overflow:visible}
     <h2>Start from a setup</h2>
     <div class="g2" id="presets"></div>
     <p class="note">Replaces the current layout, sized to your room and guests. Undo brings it back.</p>
+    <p class="note" id="presetMsg" role="status"></p>
   </section>
   <section>
     <h2>Setup list</h2>
@@ -241,6 +242,15 @@ const PRE={
    const cols=Math.max(1,Math.floor((w/2-1.1)/2.85));let s=0;for(let z=-d/2+3.8;z<d/2-1.4&&s<S.guests;z+=1)for(let k=0;k<cols;k++)for(const q of[-1,1]){if(s>=S.guests)break;const i=mk('row',q*(.7+1.375+k*2.85),z,0,2);if(free(i,a)){a.push(i);s+=5}}return a},
  'Kids event'(){const{w,d}=S.room,a=[];put(a,'mat',0,-d/2+1.8,0,1);put(a,'arch',0,-d/2+.35,0,1);put(a,'desk0',w/2-1,d/2-.8,PI,1);put(a,'plant',-w/2+.5,-d/2+.5);fill(a,'kids',-w/2+.5,w/2-.5,-d/2+3.3,d/2-1,2.85,2.85,S.guests,i=>1+i%3);return a}
 };
+const MAIN={Banquet:['round',3.6,3.6,0],Workshop:['long',2.75,2.95,3],Talk:['row',2.85,1,2],'Kids event':['kids',2.85,2.85,1]};
+const seatsIn=a=>a.reduce((s,i)=>s+(T[i.t].seats||0),0);
+/* A small room may have no space left for seats after the stage and extras, so then seats go in alone. */
+function setUp(name){
+  const{w,d}=S.room,full=PRE[name]();if(seatsIn(full))return full;
+  const[t,px,pz,c]=MAIN[name],a=[];fill(a,t,-w/2+.1,w/2-.1,-d/2+.1,d/2-.1,px,pz,S.guests,c);
+  if(!a.length){const i=near(t,0,0,0,c,a);if(free(i,a))a.push(i)}
+  return a;
+}
 
 /* ---------- 3D scene ---------- */
 let gl,scene,persp,ortho,ctl,ctlP,cam,roomG,itemG,markG,dirty=true,groups=new Map();
@@ -331,20 +341,22 @@ function panels(bad){
   $('seats').textContent=s;$('seatMsg').textContent=s>=S.guests?(s===S.guests?'Exactly enough seats':s-S.guests+' to spare'):S.guests-s+' more needed';
   const set=(id,v)=>{if(document.activeElement!==$(id))$(id).value=v};
   set('name',S.name);set('guests',S.guests);set('rw',+(R.w*u).toFixed(1));set('rd',+(R.d*u).toFixed(1));set('rh',+(R.h*u).toFixed(1));$('unit').value=S.unit;$('door').value=R.door;$('doorAt').value=R.at;
-  $('issues').innerHTML=bad.length?bad.slice(0,8).map(b=>`<li><button data-id="${b[0]}">${b[1]}</button></li>`).join('')+(bad.length>8?`<li>And ${bad.length-8} more</li>`:''):'<li>Nothing. Everything fits and the door is clear.</li>';
+  $('issues').innerHTML=bad.length?bad.slice(0,8).map(b=>`<li><button data-id="${b[0]}">${b[1]}</button></li>`).join('')+(bad.length>8?`<li>And ${bad.length-8} more</li>`:''):S.items.length?'<li>Nothing. Everything fits and the door is clear.</li>':'<li>The room is empty.</li>';
   const p=Object.entries(packing());$('pack').innerHTML=p.length?p.map(([k,n])=>`<tr><td>${k}</td><td>${n}</td></tr>`).join(''):'<tr><td>The room is empty. Add something from the tray.</td></tr>';
   $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
   const i=S.items.find(q=>q.id===sel);$('sel').hidden=!i;
   if(i){$('selName').textContent=T[i.t].n;$('sw').hidden=!T[i.t].cloth;$('sw').style.display=T[i.t].cloth?'':'none';$('sw').innerHTML=COL.map((c,k)=>`<button data-c="${k}" style="background:${c}" aria-label="${CN[k]}" aria-pressed="${i.c===k}"></button>`).join('')}
 }
 function refresh(){const bad=problems();if(gl){drawItems();marks(bad);dirty=true}panels(bad)}
-function commit(room){const j=JSON.stringify(S);if(j!==last){undo.push(last);if(undo.length>80)undo.shift();redo=[];last=j;store('eventspace.current',S)}if(room&&gl){drawRoom();look()}refresh()}
-function swap(j){S=JSON.parse(j);nid=Math.max(0,...S.items.map(i=>i.id))+1;last=j;if(!S.items.some(i=>i.id===sel))sel=null;store('eventspace.current',S);if(gl){drawRoom();look()}refresh()}
+let nudged=null;
+/* step: changes with the same step name, one after another, share one undo step */
+function commit(room,step=null){const j=JSON.stringify(S);if(j!==last){if(!step||step!==nudged){undo.push(last);if(undo.length>80)undo.shift()}nudged=step;redo=[];last=j;store('eventspace.current',S)}if(room&&gl){drawRoom();look()}refresh()}
+function swap(j){nudged=null;const was=JSON.stringify([S.room,S.unit]);S=JSON.parse(j);const same=was===JSON.stringify([S.room,S.unit]);nid=Math.max(0,...S.items.map(i=>i.id))+1;last=j;if(!S.items.some(i=>i.id===sel))sel=null;store('eventspace.current',S);if(gl&&!same){drawRoom();look()}refresh()}
 const say=t=>$('status').textContent=t;
-function open(o){const j=JSON.stringify(S);S=clean(o);undo.push(j);redo=[];last=JSON.stringify(S);sel=null;store('eventspace.current',S);if(gl){drawRoom();look()}refresh()}
+function open(o){nudged=null;const j=JSON.stringify(S);S=clean(o);undo.push(j);redo=[];last=JSON.stringify(S);sel=null;store('eventspace.current',S);if(gl){drawRoom();look()}refresh()}
 const cur=()=>S.items.find(i=>i.id===sel);
-function near(t,x=0,z=0,r=0,c=0){
-  for(let q=0;q<Math.max(S.room.w,S.room.d);q+=.4)for(let k=0;k<(q?16:1);k++){const i=mk(t,x+Math.cos(k*PI/8)*q,z+Math.sin(k*PI/8)*q,r,c);if(free(i,S.items)&&(/^(chair|speaker|screen|plant)$/.test(t)||!onStage(i,S.items)))return i}
+function near(t,x=0,z=0,r=0,c=0,all=S.items){
+  for(let q=0;q<Math.max(S.room.w,S.room.d);q+=.4)for(let k=0;k<(q?16:1);k++){const i=mk(t,x+Math.cos(k*PI/8)*q,z+Math.sin(k*PI/8)*q,r,c);if(free(i,all)&&(/^(chair|speaker|screen|plant)$/.test(t)||!onStage(i,all)))return i}
   const i=mk(t,x,z,r,c);clamp(i);return i;
 }
 const act={
@@ -372,7 +384,8 @@ function icon(t){const o=T[t],k=36/Math.max(o.w,o.d),w=o.w*k,d=o.d*k,f='fill="#6
 $('add').innerHTML=Object.keys(T).map(t=>`<button data-t="${t}">${icon(t)}<span>${T[t].n}</span></button>`).join('');
 $('presets').innerHTML=Object.keys(PRE).map(p=>`<button data-p="${p}">${p}</button>`).join('');
 $('add').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;const i=near(b.dataset.t);S.items.push(i);sel=i.id;commit()};
-$('presets').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;sel=null;S.items=PRE[b.dataset.p]();commit()};
+$('presets').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;sel=null;S.items=setUp(b.dataset.p);commit();
+  const n=seatsIn(S.items);$('presetMsg').textContent=!n?'This room is too small for that setup.':n<S.guests?'This room fits '+n+' seats in this setup, not all '+S.guests+' guests.':''};
 $('issues').onclick=e=>{const b=e.target.closest('[data-id]');if(b){sel=+b.dataset.id;refresh()}};
 $('sw').onclick=e=>{const b=e.target.closest('[data-c]');if(b&&cur()){cur().c=+b.dataset.c;commit()}};
 document.querySelector('.views').onclick=e=>{const b=e.target.closest('[data-view]');if(b&&gl){view=b.dataset.view;look();refresh()}};
@@ -384,7 +397,7 @@ $('unit').onchange=e=>{S.unit=e.target.value;commit(1)};
 $('door').onchange=e=>{S.room.door=e.target.value;commit(1)};
 $('doorAt').oninput=e=>{S.room.at=+e.target.value;if(gl){drawRoom();dirty=true}};$('doorAt').onchange=()=>commit(1);
 $('clear').onclick=()=>{S.items=[];sel=null;commit()};
-const saves=()=>{const o=store('eventspace.layouts');return o&&typeof o==='object'?o:{}};
+const saves=()=>Object.assign(Object.create(null),store('eventspace.layouts'));
 function listSaves(){const e=$('saved'),k=Object.keys(saves());e.replaceChildren(new Option(k.length?'Choose a layout':'No saved layouts yet',''),...k.map(n=>new Option(n,n)))}
 $('save').onclick=()=>{const o=saves();o[S.name]=S;const ok=store('eventspace.layouts',o);listSaves();say(ok?'Saved "'+S.name+'".':'This browser blocked saving. Copy the code instead.')};
 $('saved').onchange=e=>{const o=saves()[e.target.value];if(o)try{open(o);say('Opened "'+S.name+'".')}catch(x){say('That save could not be read.')}};
@@ -393,12 +406,14 @@ async function copy(t,m){try{await navigator.clipboard.writeText(t);say(m)}catch
 $('copyPack').onclick=()=>copy(S.name+'\n'+Object.entries(packing()).map(([k,n])=>n+' x '+k).join('\n'),'Setup list copied.');
 $('copyCode').onclick=()=>copy(JSON.stringify(S),'Layout code copied.');
 $('loadCode').onclick=()=>{try{open(JSON.parse($('code').value));$('code').value='';say('Layout loaded.')}catch(e){say('That is not a layout code. Paste the whole code and try again.')}};
+addEventListener('keyup',e=>{if(e.key.startsWith('Arrow'))setTimeout(()=>{if(Date.now()-lastNudge>600)nudged=null},650)});
+let lastNudge=0;
 addEventListener('keydown',e=>{
   if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const k=e.key.toLowerCase();
   if((e.ctrlKey||e.metaKey)&&(k==='z'||k==='y')){e.preventDefault();return k==='y'||e.shiftKey?act.redo():act.undo()}
   if(e.ctrlKey||e.metaKey||e.altKey||!cur())return;
   const m={arrowleft:[-.1,0],arrowright:[.1,0],arrowup:[0,-.1],arrowdown:[0,.1]}[k];
-  if(m){e.preventDefault();const i=cur();i.x+=m[0];i.z+=m[1];clamp(i);commit()}
+  if(m){e.preventDefault();lastNudge=Date.now();const i=cur();i.x+=m[0];i.z+=m[1];clamp(i);commit(0,'nudge '+sel)}
   else if(k==='r')act.rot(e.shiftKey?-PI/12:PI/12);else if(k==='d')act.dup();else if(k==='delete'||k==='backspace'){e.preventDefault();act.del()}else if(k==='escape'){sel=null;refresh()}
 });
 

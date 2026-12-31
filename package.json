@@ -1,0 +1,10 @@
+{
+  "name": "event-space-planner-tests",
+  "private": true,
+  "description": "Browser tests for the web prototype in web/",
+  "scripts": { "test": "playwright test" },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "three": "0.128.0"
+  }
+}

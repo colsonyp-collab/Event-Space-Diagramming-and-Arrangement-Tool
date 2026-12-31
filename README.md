@@ -37,6 +37,10 @@ Download `web/index.html` and open it in a browser. It needs an internet connect
 
 Shortcuts for the selected item: arrow keys move it, `R` turns it, `D` duplicates it, `Delete` removes it.
 
+To run its tests, install [Node.js](https://nodejs.org/), then run `npm ci`, `npx playwright install chromium` and `npm test`.
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each update.
+
 ## Build the PICO app
 
 GitHub Actions runs the unit tests and builds a debug APK on every push. To get the APK, open the **Actions** tab, choose the latest successful "Build PICO app" run and download it from **Artifacts**.
