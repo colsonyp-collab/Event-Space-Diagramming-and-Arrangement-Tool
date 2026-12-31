@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed for someone using the planner.
 
+## Update 2: move several items at once (web)
+
+**Added**
+- Select several items by Shift-clicking them, with Ctrl+A (Cmd+A on a Mac), or with the new **Select several** button, which also works on a phone.
+- Drag, nudge, turn, duplicate, recolour or delete the whole selection together. A group keeps its shape and stops at the walls.
+- Eight more browser tests, which makes 20.
+
 ## Update 1: update log and bug fixes (web)
 
 **Fixed**

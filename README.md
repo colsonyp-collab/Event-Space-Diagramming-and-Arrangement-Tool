@@ -17,7 +17,7 @@ Neither one scans a real room yet. That is the goal (see Roadmap).
 
 - Set the room's width, length, height and door position, in metres or feet
 - Add 15 kinds of items: tables, chairs, stage, screen, buffet, play mat, balloon arch and more
-- Drag, turn, duplicate, recolour and delete items, with undo and redo
+- Drag, turn, duplicate, recolour and delete items, one at a time or several together, with undo and redo
 - Three views: 3D, floor plan, and a guest's eye view from the door
 - Four starting setups sized to the room and guest count: Banquet, Workshop, Talk, Kids event
 - Warnings for overlaps, a blocked door, and gaps under 90 cm between tables
@@ -35,7 +35,7 @@ The spacing warnings are a planning aid. Check fire and access rules with the ve
 
 Download `web/index.html` and open it in a browser. It needs an internet connection the first time, to load the 3D library.
 
-Shortcuts for the selected item: arrow keys move it, `R` turns it, `D` duplicates it, `Delete` removes it.
+Shortcuts for the selected item: arrow keys move it, `R` turns it, `D` duplicates it, `Delete` removes it. Shift-click selects several items, and Ctrl+A selects them all.
 
 To run its tests, install [Node.js](https://nodejs.org/), then run `npm ci`, `npx playwright install chromium` and `npm test`.
 

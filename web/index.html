@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Event space planner</title>
-<meta name="claude:search" content="A 3D event layout planner. Type in a room's size, add tables, chairs, a stage and decor, then drag them into place. It counts seats and flags blocked doors, overlaps and narrow aisles. Has 3D, floor plan and guest-eye views, in wine red and marigold. Also known as a room planner, floor plan or seating layout tool.">
+<meta name="claude:search" content="A 3D event layout planner. Type in a room's size, add tables, chairs, a stage and decor, then drag them into place. It counts seats and flags blocked doors, overlaps and narrow aisles. Has moving several items at once, and 3D, floor plan and guest-eye views, in wine red and marigold. Also known as a room planner, floor plan or seating layout tool.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#1d0b14);--ink:light-dark(#2b0a19,#fbeaf0);--field:light-dark(#fff,#2c111e);--zone:light-dark(#f8e9ee,#321422);--line:light-dark(#a98592,#8a5a6d);--wine:#6a1236;--gold:#ffb21a;--bad:light-dark(#b3160b,#ff9c8f)}
@@ -35,7 +35,8 @@ header h1{font-size:20px;font-weight:800}
 .tools button{background:transparent;color:#fff;border-color:#ffffff70}
 .view{grid-area:view;position:relative;background:#ecd7dd;overflow:hidden;min-height:0}
 .view canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none}
-.views{position:absolute;top:12px;left:12px;display:flex;gap:6px}
+.views{position:absolute;top:12px;left:12px;right:12px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+.views button{pointer-events:auto}
 #msg{position:absolute;inset:0;display:grid;place-items:center;padding:24px;color:#2b0a19;text-align:center}
 .hint{position:absolute;left:12px;bottom:10px;font-size:13px;color:#2b0a19;background:#ffffffd9;padding:3px 9px;border-radius:6px;pointer-events:none}
 #sel{position:absolute;right:12px;top:12px;width:230px;background:var(--bg);border-radius:12px;padding:12px;box-shadow:0 6px 24px #2b0a1940}
@@ -56,6 +57,7 @@ header h1{font-size:20px;font-weight:800}
   <div id="msg">Setting up the room…</div>
   <div class="views" role="group" aria-label="View">
     <button data-view="orbit" aria-pressed="true">3D</button><button data-view="plan" aria-pressed="false">Plan</button><button data-view="guest" aria-pressed="false">Guest view</button>
+    <button id="multi" aria-pressed="false">Select several</button>
   </div>
   <div id="sel" hidden>
     <b id="selName"></b>
@@ -83,6 +85,7 @@ aside h2{font-size:17px;font-weight:800;margin-bottom:10px}
 #pack td{padding:4px 0}#pack td:last-child{text-align:right;font-weight:800}
 .note{font-size:14px;margin-top:8px}
 textarea{min-height:84px;font-size:16px;resize:vertical;margin:8px 0}
+@media(min-width:861px){.views{right:254px}}
 @media(max-width:860px){
 .app{height:auto;grid-template:auto 56vh auto auto/minmax(0,1fr);grid-template-areas:"top" "view" "add" "side"}
 aside{border-left:0;overflow:visible}
@@ -157,10 +160,10 @@ const T={
  plant:{n:'Plant',w:.6,d:.6,round:1,pack:{Plant:1}}
 };
 const COL=['#ffffff','#ffb21a','#a3204f','#1f6f78','#33293a'], CN=['White','Marigold','Wine','Teal','Charcoal'];
-const VIEWHINT={orbit:'Drag items to move them. Drag the floor to turn the room.',plan:'Drag items to move them. Drag the floor to pan.',guest:'Standing at the door. Drag to look around.'};
+const VIEWHINT={orbit:'Drag items to move them. Shift-click selects several. Drag the floor to turn the room.',plan:'Drag items to move them. Shift-click selects several. Drag the floor to pan.',guest:'Standing at the door. Drag to look around.'};
 
 /* ---------- State ---------- */
-let S,sel=null,undo=[],redo=[],last='',view='orbit',nid=1;
+let S,sel=[],multi=false,undo=[],redo=[],last='',view='orbit',nid=1;
 const mk=(t,x,z,r=0,c=0)=>({id:nid++,t,x:+x.toFixed(3),z:+z.toFixed(3),r,c});
 const num=(v,a,b,f)=>Number.isFinite(+v)&&v!==''&&v!==null?Math.min(b,Math.max(a,+v)):f;
 function clean(o){
@@ -311,9 +314,10 @@ function outline(i,c){const P=poly(i,.05),v=P.map(p=>new THREE.Vector3(p[0],.05+
 function marks(bad){
   wipe(markG);const ids=new Set();bad.forEach(b=>{ids.add(b[0]);if(b[2])ids.add(b[2])});
   for(const i of S.items)if(ids.has(i.id))markG.add(outline(i,'#e0200f'));
-  const i=S.items.find(q=>q.id===sel);if(!i)return;
-  for(const k of[0,.03,.06])markG.add(outline({...i,x:i.x+k*.5},'#ffb21a'));
-  if(view==='guest')return;
+  const L=picked();
+  for(const i of L)for(const k of[0,.03,.06])markG.add(outline({...i,x:i.x+k*.5},'#ffb21a'));
+  if(view==='guest'||L.length!==1)return;
+  const i=L[0];
   const P=poly(i),R=S.room,x0=Math.min(...P.map(p=>p[0])),x1=Math.max(...P.map(p=>p[0])),z0=Math.min(...P.map(p=>p[1])),z1=Math.max(...P.map(p=>p[1]));
   const line=(ax,az,bx,bz)=>{const L=Math.hypot(ax-bx,az-bz);if(L<.1)return;const l=own(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(ax,.06,az),new THREE.Vector3(bx,.06,bz)]),new THREE.LineBasicMaterial({color:'#2b0a19',depthTest:false})));l.renderOrder=8;const s=text(fmt(L),Math.max(R.w,R.d)*.036);s.position.set((ax+bx)/2,.1,(az+bz)/2);markG.add(l,s)};
   if(x0+R.w/2<R.w/2-x1)line(-R.w/2,i.z,x0,i.z);else line(x1,i.z,R.w/2,i.z);
@@ -331,8 +335,9 @@ function look(){
   if(view==='plan'){ortho.position.set(0,40,0);ortho.up.set(0,0,-1);ortho.zoom=1;ctlP.target.set(0,0,0);ortho.lookAt(0,0,0)}
   persp.updateProjectionMatrix();size();ctl.update();ctlP.update();
   roomG.children.forEach(c=>{if(c.userData.dim)c.visible=view!=='guest'});
-  document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view));$('hint').textContent=VIEWHINT[view];dirty=true;
+  document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===view));$('multi').disabled=view==='guest';hint();dirty=true;
 }
+const hint=()=>$('hint').textContent=multi&&view!=='guest'?'Tap items to add or remove them. Drag one to move them all.':VIEWHINT[view];
 
 /* ---------- Panels ---------- */
 const packing=()=>{const p={};S.items.forEach(i=>Object.entries(T[i.t].pack).forEach(([k,n])=>p[k]=(p[k]||0)+n));return p};
@@ -344,25 +349,44 @@ function panels(bad){
   $('issues').innerHTML=bad.length?bad.slice(0,8).map(b=>`<li><button data-id="${b[0]}">${b[1]}</button></li>`).join('')+(bad.length>8?`<li>And ${bad.length-8} more</li>`:''):S.items.length?'<li>Nothing. Everything fits and the door is clear.</li>':'<li>The room is empty.</li>';
   const p=Object.entries(packing());$('pack').innerHTML=p.length?p.map(([k,n])=>`<tr><td>${k}</td><td>${n}</td></tr>`).join(''):'<tr><td>The room is empty. Add something from the tray.</td></tr>';
   $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
-  const i=S.items.find(q=>q.id===sel);$('sel').hidden=!i;
-  if(i){$('selName').textContent=T[i.t].n;$('sw').hidden=!T[i.t].cloth;$('sw').style.display=T[i.t].cloth?'':'none';$('sw').innerHTML=COL.map((c,k)=>`<button data-c="${k}" style="background:${c}" aria-label="${CN[k]}" aria-pressed="${i.c===k}"></button>`).join('')}
+  const L=picked(),C=L.filter(i=>T[i.t].cloth);$('sel').hidden=!L.length;
+  if(L.length){$('selName').textContent=L.length>1?L.length+' items selected':T[L[0].t].n;$('sw').style.display=C.length?'':'none';$('sw').innerHTML=COL.map((c,k)=>`<button data-c="${k}" style="background:${c}" aria-label="${CN[k]}" aria-pressed="${C.length>0&&C.every(i=>i.c===k)}"></button>`).join('')}
 }
 function refresh(){const bad=problems();if(gl){drawItems();marks(bad);dirty=true}panels(bad)}
 let nudged=null;
 /* step: changes with the same step name, one after another, share one undo step */
 function commit(room,step=null){const j=JSON.stringify(S);if(j!==last){if(!step||step!==nudged){undo.push(last);if(undo.length>80)undo.shift()}nudged=step;redo=[];last=j;store('eventspace.current',S)}if(room&&gl){drawRoom();look()}refresh()}
-function swap(j){nudged=null;const was=JSON.stringify([S.room,S.unit]);S=JSON.parse(j);const same=was===JSON.stringify([S.room,S.unit]);nid=Math.max(0,...S.items.map(i=>i.id))+1;last=j;if(!S.items.some(i=>i.id===sel))sel=null;store('eventspace.current',S);if(gl&&!same){drawRoom();look()}refresh()}
+function swap(j){nudged=null;const was=JSON.stringify([S.room,S.unit]);S=JSON.parse(j);const same=was===JSON.stringify([S.room,S.unit]);nid=Math.max(0,...S.items.map(i=>i.id))+1;last=j;sel=picked().map(i=>i.id);store('eventspace.current',S);if(gl&&!same){drawRoom();look()}refresh()}
 const say=t=>$('status').textContent=t;
-function open(o){nudged=null;const j=JSON.stringify(S);S=clean(o);undo.push(j);redo=[];last=JSON.stringify(S);sel=null;store('eventspace.current',S);if(gl){drawRoom();look()}refresh()}
-const cur=()=>S.items.find(i=>i.id===sel);
+function open(o){nudged=null;const j=JSON.stringify(S);S=clean(o);undo.push(j);redo=[];last=JSON.stringify(S);sel=[];store('eventspace.current',S);if(gl){drawRoom();look()}refresh()}
+const picked=()=>S.items.filter(i=>sel.includes(i.id));
+/* Moves items together from where they were in `from`, and stops the whole group at the walls. */
+function moveBy(list,from,dx,dz){
+  const P=list.flatMap((i,k)=>poly({...i,x:from[k].x,z:from[k].z})),lim=(v,n,size)=>{const lo=-size/2-Math.min(...P.map(p=>p[n])),hi=size/2-Math.max(...P.map(p=>p[n]));return lo>hi?0:Math.max(lo,Math.min(hi,v))};
+  dx=lim(dx,0,S.room.w);dz=lim(dz,1,S.room.d);
+  list.forEach((i,k)=>{i.x=+(from[k].x+dx).toFixed(3);i.z=+(from[k].z+dz).toFixed(3)});
+  if(list.length===1)clamp(list[0]);
+}
+const spots=list=>list.map(({x,z})=>({x,z}));
+function copies(list){
+  if(list.length===1){const i=list[0];return[near(i.t,i.x,i.z,i.r,i.c)]}
+  const made=(dx,dz)=>list.map(i=>mk(i.t,i.x+dx,i.z+dz,i.r,i.c));
+  for(let q=.4;q<Math.max(S.room.w,S.room.d);q+=.4)for(let k=0;k<16;k++){const n=made(Math.cos(k*PI/8)*q,Math.sin(k*PI/8)*q);if(n.every(i=>free(i,S.items)))return n}
+  const n=made(0,0);moveBy(n,spots(n),.5,.5);return n;
+}
 function near(t,x=0,z=0,r=0,c=0,all=S.items){
   for(let q=0;q<Math.max(S.room.w,S.room.d);q+=.4)for(let k=0;k<(q?16:1);k++){const i=mk(t,x+Math.cos(k*PI/8)*q,z+Math.sin(k*PI/8)*q,r,c);if(free(i,all)&&(/^(chair|speaker|screen|plant)$/.test(t)||!onStage(i,all)))return i}
   const i=mk(t,x,z,r,c);clamp(i);return i;
 }
 const act={
- rot(a){const i=cur();if(i){i.r=+((i.r+a)%(2*PI)).toFixed(4);clamp(i);commit()}},
- dup(){const i=cur();if(i){const n=near(i.t,i.x,i.z,i.r,i.c);S.items.push(n);sel=n.id;commit()}},
- del(){if(cur()){S.items=S.items.filter(i=>i.id!==sel);sel=null;commit()}},
+ rot(a){
+  const L=picked();if(!L.length)return;
+  const n=L.length,cx=L.reduce((s,i)=>s+i.x,0)/n,cz=L.reduce((s,i)=>s+i.z,0)/n,c=Math.cos(a),s=Math.sin(a);
+  for(const i of L){const x=i.x-cx,z=i.z-cz;i.x=cx+x*c+z*s;i.z=cz-x*s+z*c;i.r=+((i.r+a)%(2*PI)).toFixed(4)}
+  moveBy(L,spots(L),0,0);commit();
+ },
+ dup(){const L=picked();if(L.length){const n=copies(L);S.items.push(...n);sel=n.map(i=>i.id);commit()}},
+ del(){if(picked().length){S.items=S.items.filter(i=>!sel.includes(i.id));sel=[];commit()}},
  undo(){if(undo.length){redo.push(last);swap(undo.pop())}},redo(){if(redo.length){undo.push(last);swap(redo.pop())}}
 };
 function icon(t){const o=T[t],k=36/Math.max(o.w,o.d),w=o.w*k,d=o.d*k,f='fill="#6a1236"',g='fill="#ffb21a" stroke="#6a1236" stroke-width="1.5"';let s='';
@@ -383,12 +407,13 @@ function icon(t){const o=T[t],k=36/Math.max(o.w,o.d),w=o.w*k,d=o.d*k,f='fill="#6
 /* ---------- Events ---------- */
 $('add').innerHTML=Object.keys(T).map(t=>`<button data-t="${t}">${icon(t)}<span>${T[t].n}</span></button>`).join('');
 $('presets').innerHTML=Object.keys(PRE).map(p=>`<button data-p="${p}">${p}</button>`).join('');
-$('add').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;const i=near(b.dataset.t);S.items.push(i);sel=i.id;commit()};
-$('presets').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;sel=null;S.items=setUp(b.dataset.p);commit();
+$('add').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;const i=near(b.dataset.t);S.items.push(i);sel=[i.id];commit()};
+$('presets').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;sel=[];S.items=setUp(b.dataset.p);commit();
   const n=seatsIn(S.items);$('presetMsg').textContent=!n?'This room is too small for that setup.':n<S.guests?'This room fits '+n+' seats in this setup, not all '+S.guests+' guests.':''};
-$('issues').onclick=e=>{const b=e.target.closest('[data-id]');if(b){sel=+b.dataset.id;refresh()}};
-$('sw').onclick=e=>{const b=e.target.closest('[data-c]');if(b&&cur()){cur().c=+b.dataset.c;commit()}};
+$('issues').onclick=e=>{const b=e.target.closest('[data-id]');if(b){sel=[+b.dataset.id];refresh()}};
+$('sw').onclick=e=>{const b=e.target.closest('[data-c]');if(b){picked().forEach(i=>{if(T[i.t].cloth)i.c=+b.dataset.c});commit()}};
 document.querySelector('.views').onclick=e=>{const b=e.target.closest('[data-view]');if(b&&gl){view=b.dataset.view;look();refresh()}};
+$('multi').onclick=()=>{multi=!multi;$('multi').setAttribute('aria-pressed',multi);hint()};
 $('undo').onclick=act.undo;$('redo').onclick=act.redo;$('dup').onclick=act.dup;$('del').onclick=act.del;$('rotL').onclick=()=>act.rot(PI/12);$('rotR').onclick=()=>act.rot(-PI/12);
 $('name').onchange=e=>{S.name=e.target.value.trim()||'Untitled layout';commit()};
 $('guests').onchange=e=>{S.guests=Math.round(num(e.target.value,0,2000,S.guests));e.target.value=S.guests;commit()};
@@ -396,7 +421,7 @@ for(const[id,k,a,b]of[['rw','w',3,60],['rd','d',3,60],['rh','h',2,12]])$(id).onc
 $('unit').onchange=e=>{S.unit=e.target.value;commit(1)};
 $('door').onchange=e=>{S.room.door=e.target.value;commit(1)};
 $('doorAt').oninput=e=>{S.room.at=+e.target.value;if(gl){drawRoom();dirty=true}};$('doorAt').onchange=()=>commit(1);
-$('clear').onclick=()=>{S.items=[];sel=null;commit()};
+$('clear').onclick=()=>{S.items=[];sel=[];commit()};
 const saves=()=>Object.assign(Object.create(null),store('eventspace.layouts'));
 function listSaves(){const e=$('saved'),k=Object.keys(saves());e.replaceChildren(new Option(k.length?'Choose a layout':'No saved layouts yet',''),...k.map(n=>new Option(n,n)))}
 $('save').onclick=()=>{const o=saves();o[S.name]=S;const ok=store('eventspace.layouts',o);listSaves();say(ok?'Saved "'+S.name+'".':'This browser blocked saving. Copy the code instead.')};
@@ -411,10 +436,11 @@ let lastNudge=0;
 addEventListener('keydown',e=>{
   if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const k=e.key.toLowerCase();
   if((e.ctrlKey||e.metaKey)&&(k==='z'||k==='y')){e.preventDefault();return k==='y'||e.shiftKey?act.redo():act.undo()}
-  if(e.ctrlKey||e.metaKey||e.altKey||!cur())return;
+  if((e.ctrlKey||e.metaKey)&&k==='a'){e.preventDefault();sel=S.items.map(i=>i.id);return refresh()}
+  if(e.ctrlKey||e.metaKey||e.altKey||!picked().length)return;
   const m={arrowleft:[-.1,0],arrowright:[.1,0],arrowup:[0,-.1],arrowdown:[0,.1]}[k];
-  if(m){e.preventDefault();lastNudge=Date.now();const i=cur();i.x+=m[0];i.z+=m[1];clamp(i);commit(0,'nudge '+sel)}
-  else if(k==='r')act.rot(e.shiftKey?-PI/12:PI/12);else if(k==='d')act.dup();else if(k==='delete'||k==='backspace'){e.preventDefault();act.del()}else if(k==='escape'){sel=null;refresh()}
+  if(m){e.preventDefault();lastNudge=Date.now();const L=picked();moveBy(L,spots(L),m[0],m[1]);commit(0,'nudge '+sel)}
+  else if(k==='r')act.rot(e.shiftKey?-PI/12:PI/12);else if(k==='d')act.dup();else if(k==='delete'||k==='backspace'){e.preventDefault();act.del()}else if(k==='escape'){sel=[];refresh()}
 });
 
 /* ---------- Start ---------- */
@@ -430,9 +456,11 @@ function start3d(){
   const aim=e=>{const b=el.getBoundingClientRect();pt.set((e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/b.height*2);ray.setFromCamera(pt,cam)};
   /* registered before OrbitControls, so grabbing an item stops the camera */
   el.addEventListener('pointerdown',e=>{if(e.button||!e.isPrimary)return;down=[e.clientX,e.clientY];moved=0;if(view==='guest')return;aim(e);const h=ray.intersectObject(itemG,true)[0];if(!h)return;
-    let g=h.object;while(g.userData.id===undefined)g=g.parent;e.stopImmediatePropagation();sel=g.userData.id;const i=cur();if(ray.ray.intersectPlane(floor,v))drag={i,dx:i.x-v.x,dz:i.z-v.z};try{el.setPointerCapture(e.pointerId)}catch(x){}refresh()});
-  el.addEventListener('pointermove',e=>{if(down)moved=Math.max(moved,Math.hypot(e.clientX-down[0],e.clientY-down[1]));if(!drag||moved<4)return;aim(e);if(!ray.ray.intersectPlane(floor,v))return;const i=drag.i;i.x=Math.round((v.x+drag.dx)*10)/10;i.z=Math.round((v.z+drag.dz)*10)/10;clamp(i);const g=groups.get(i.id);if(g)place(g,i);marks(problems());dirty=true});
-  const up=()=>{if(drag){drag=null;commit()}else if(down&&moved<4&&sel!==null&&view!=='guest'){sel=null;refresh()}down=null};
+    let g=h.object;while(g.userData.id===undefined)g=g.parent;e.stopImmediatePropagation();const id=g.userData.id,had=sel.includes(id),more=multi||e.shiftKey;
+    if(!had)sel=more?[...sel,id]:[id];
+    const list=picked(),i=list.find(q=>q.id===id);if(ray.ray.intersectPlane(floor,v))drag={id,list,from:spots(list),x:i.x,z:i.z,dx:i.x-v.x,dz:i.z-v.z,one:had&&!more,off:had&&more};try{el.setPointerCapture(e.pointerId)}catch(x){}refresh()});
+  el.addEventListener('pointermove',e=>{if(down)moved=Math.max(moved,Math.hypot(e.clientX-down[0],e.clientY-down[1]));if(!drag||moved<4)return;aim(e);if(!ray.ray.intersectPlane(floor,v))return;moveBy(drag.list,drag.from,Math.round((v.x+drag.dx)*10)/10-drag.x,Math.round((v.z+drag.dz)*10)/10-drag.z);for(const i of drag.list){const g=groups.get(i.id);if(g)place(g,i)}marks(problems());dirty=true});
+  const up=()=>{if(drag){if(moved<4&&drag.one)sel=[drag.id];if(moved<4&&drag.off)sel=sel.filter(q=>q!==drag.id);drag=null;commit()}else if(down&&moved<4&&sel.length&&!multi&&view!=='guest'){sel=[];refresh()}down=null};
   el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
   ctl=new THREE.OrbitControls(persp,el);ctlP=new THREE.OrbitControls(ortho,el);ctlP.enableRotate=false;ctlP.screenSpacePanning=true;ctlP.mouseButtons.LEFT=THREE.MOUSE.PAN;ctlP.touches.ONE=THREE.TOUCH.PAN;
   ctl.addEventListener('change',()=>dirty=true);ctlP.addEventListener('change',()=>dirty=true);
