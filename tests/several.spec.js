@@ -127,3 +127,19 @@ test('undoing a delete does not leave a missing item selected', async ({ page })
   await page.click('#undo');
   await expect(page.locator('#sel')).toBeHidden();
 });
+
+test('quick clicks are not missed when the screen is slow to redraw', async ({ page }) => {
+  const [a, b] = await items(page);
+  await page.click('#multi');
+  const points = [await onScreen(page, a.x, a.z), await onScreen(page, b.x, b.z)];
+  // Both clicks happen in one go, with no redraw in between.
+  await page.evaluate((spots) => {
+    const canvas = document.querySelector('#view canvas');
+    for (const [clientX, clientY] of spots) {
+      for (const type of ['pointerdown', 'pointerup']) {
+        canvas.dispatchEvent(new PointerEvent(type, { clientX, clientY, pointerId: 1, isPrimary: true, bubbles: true }));
+      }
+    }
+  }, points);
+  await expect(page.locator('#selName')).toHaveText('2 items selected');
+});

@@ -455,7 +455,8 @@ function start3d(){
   const ray=new THREE.Raycaster(),pt=new THREE.Vector2(),floor=new THREE.Plane(new THREE.Vector3(0,1,0),0),v=new THREE.Vector3();let drag=null,moved=0,down=null;
   const aim=e=>{const b=el.getBoundingClientRect();pt.set((e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/b.height*2);ray.setFromCamera(pt,cam)};
   /* registered before OrbitControls, so grabbing an item stops the camera */
-  el.addEventListener('pointerdown',e=>{if(e.button||!e.isPrimary)return;down=[e.clientX,e.clientY];moved=0;if(view==='guest')return;aim(e);const h=ray.intersectObject(itemG,true)[0];if(!h)return;
+  el.addEventListener('pointerdown',e=>{if(e.button||!e.isPrimary)return;down=[e.clientX,e.clientY];moved=0;if(view==='guest')return;aim(e);itemG.updateMatrixWorld(true); /* items may have been redrawn since the last frame */
+    const h=ray.intersectObject(itemG,true)[0];if(!h)return;
     let g=h.object;while(g.userData.id===undefined)g=g.parent;e.stopImmediatePropagation();const id=g.userData.id,had=sel.includes(id),more=multi||e.shiftKey;
     if(!had)sel=more?[...sel,id]:[id];
     const list=picked(),i=list.find(q=>q.id===id);if(ray.ray.intersectPlane(floor,v))drag={id,list,from:spots(list),x:i.x,z:i.z,dx:i.x-v.x,dz:i.z-v.z,one:had&&!more,off:had&&more};try{el.setPointerCapture(e.pointerId)}catch(x){}refresh()});
